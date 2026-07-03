@@ -1,0 +1,784 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>WebInspector — Анализатор сайтов</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+--paper: #f4f1ea;
+--paper-2: #efece4;
+--ink: #1c1a17;
+--ink-2: #57534b;
+--ink-3: #8b867c;
+--line: #d8d3c8;
+--line-soft: #e4e0d6;
+--accent: #b03a2e; /* приглушённая киноварь — единственный цвет */
+--accent-soft: #f0e0dc;
+--radius: 4px;
+--serif: 'Fraunces', Georgia, serif;
+--text-serif: 'Newsreader', Georgia, serif;
+--mono: 'JetBrains Mono', monospace;
+--wrap: 940px;
+}
+
+[data-theme="dark"]{
+--paper: #16150f;
+--paper-2: #1d1b14;
+--ink: #edeae0;
+--ink-2: #b4afa2;
+--ink-3: #7d786c;
+--line: #33302a;
+--line-soft: #262319;
+--accent: #e07a5f;
+--accent-soft: #2e211c;
+}
+
+*{ box-sizing:border-box; margin:0; padding:0; }
+html{ scroll-behavior:smooth; }
+body{
+background: var(--paper);
+color: var(--ink);
+font-family: var(--text-serif);
+font-size: 17px;
+line-height: 1.6;
+min-height: 100vh;
+transition: background .35s ease, color .35s ease;
+-webkit-font-smoothing: antialiased;
+}
+
+.wrap{ max-width: var(--wrap); margin: 0 auto; padding: 0 40px 100px; }
+@media (max-width: 640px){ .wrap{ padding: 0 22px 70px; } }
+
+/* ---------- Header ---------- */
+header{
+display:flex; align-items:baseline; justify-content:space-between;
+padding: 34px 0 20px;
+border-bottom: 1px solid var(--ink);
+margin-bottom: 0;
+}
+.masthead{ display:flex; align-items:baseline; gap: 14px; }
+.masthead .logo{
+font-family: var(--serif); font-weight: 600; font-size: 26px;
+letter-spacing: -.02em; line-height: 1;
+}
+.masthead .logo .thin{ font-weight: 400; font-style: italic; color: var(--ink-2); }
+.masthead .edition{
+font-family: var(--mono); font-size: 10.5px; letter-spacing: .18em;
+text-transform: uppercase; color: var(--ink-3);
+border-left: 1px solid var(--line); padding-left: 14px;
+}
+@media (max-width: 640px){ .masthead .edition{ display:none; } }
+
+.theme-btn{
+font-family: var(--mono); font-size: 11px; letter-spacing: .1em;
+text-transform: uppercase; color: var(--ink-2);
+background: none; border: none; cursor: pointer; padding: 4px 2px;
+border-bottom: 1px solid transparent; transition: color .18s, border-color .18s;
+}
+.theme-btn:hover{ color: var(--accent); border-color: var(--accent); }
+.theme-btn:focus-visible{ outline: 2px solid var(--accent); outline-offset: 3px; }
+
+.sub-rule{
+display:flex; justify-content:space-between; align-items:center;
+font-family: var(--mono); font-size: 10px; letter-spacing: .16em;
+text-transform: uppercase; color: var(--ink-3);
+padding: 7px 0; border-bottom: 3px double var(--line);
+margin-bottom: 56px;
+}
+.sub-rule .live{ display:inline-flex; align-items:center; gap:7px; }
+.sub-rule .live .dot{ width:5px; height:5px; border-radius:50%; background: var(--accent); animation: blink 1.8s infinite; }
+@keyframes blink{ 0%,100%{ opacity:1; } 50%{ opacity:.2; } }
+@media (max-width:640px){ .sub-rule{ margin-bottom: 40px; } .sub-rule .right{ display:none; } }
+
+/* ---------- Hero ---------- */
+.hero{ text-align:center; padding: 6px 0 52px; }
+.kicker{
+font-family: var(--mono); font-size: 11px; letter-spacing: .28em;
+text-transform: uppercase; color: var(--accent); margin-bottom: 26px;
+}
+h1.title{
+font-family: var(--serif); font-weight: 400;
+font-size: clamp(38px, 7vw, 76px);
+line-height: 1.02; letter-spacing: -.03em;
+margin-bottom: 22px; text-wrap: balance;
+}
+h1.title em{ font-style: italic; }
+.subtitle{
+font-size: 18px; color: var(--ink-2); max-width: 500px;
+margin: 0 auto 42px; line-height: 1.55;
+}
+
+/* ---------- Input as underline field ---------- */
+.scan-frame{ max-width: 560px; margin: 0 auto; }
+.input-row{
+display:flex; align-items:stretch; gap: 0;
+border-bottom: 1.5px solid var(--ink);
+position: relative; transition: border-color .2s;
+}
+.input-row.focused{ border-color: var(--accent); }
+.input-row.scanning::after{
+content:""; position:absolute; left:0; bottom:-1.5px; height:1.5px; width: 40%;
+background: var(--accent);
+animation: sweep 1.1s ease-in-out infinite;
+}
+@keyframes sweep{ 0%{ left:0; width:15%; } 50%{ width:45%; } 100%{ left:100%; width:15%; } }
+
+#urlInput{
+flex:1; background: transparent; border:none; outline:none;
+color: var(--ink); font-family: var(--mono); font-size: 15px;
+padding: 14px 4px 14px 0;
+}
+#urlInput::placeholder{ color: var(--ink-3); }
+
+.btn-primary{
+font-family: var(--serif); font-weight: 500; font-size: 16px;
+background: none; color: var(--ink); border: none;
+cursor: pointer; padding: 0 4px; white-space: nowrap;
+display:flex; align-items:center; gap: 9px;
+transition: color .18s, gap .18s;
+}
+.btn-primary:hover{ color: var(--accent); gap: 13px; }
+.btn-primary:focus-visible{ outline: 2px solid var(--accent); outline-offset: 3px; }
+.btn-primary:disabled{ opacity:.4; cursor:not-allowed; }
+.btn-primary .arrow{ font-family: var(--mono); font-weight:400; }
+.btn-primary .spinner{
+width:13px; height:13px; border-radius:50%;
+border:1.5px solid var(--line); border-top-color: var(--accent);
+animation: spin .7s linear infinite; display:none;
+}
+.btn-primary.loading .spinner{ display:inline-block; }
+.btn-primary.loading .btn-label, .btn-primary.loading .arrow{ display:none; }
+@keyframes spin{ to{ transform: rotate(360deg); } }
+
+.error-msg{
+max-width: 560px; margin: 20px auto 0; padding: 12px 0 12px 16px;
+border-left: 2px solid var(--accent);
+color: var(--accent); font-size: 15px; font-style: italic;
+display:none; text-align:left; line-height:1.5;
+}
+.error-msg.show{ display:block; animation: fade .3s ease; }
+
+.hint-row{
+display:flex; justify-content:center; gap: 20px; margin-top: 28px;
+font-family: var(--mono); font-size: 12px;
+}
+.hint-label{ color: var(--ink-3); letter-spacing: .1em; }
+.hint-chip{
+color: var(--ink-2); cursor:pointer; text-decoration: none;
+border-bottom: 1px solid var(--line); transition: color .15s, border-color .15s;
+}
+.hint-chip:hover{ color: var(--accent); border-color: var(--accent); }
+@media (max-width:640px){ .hint-row{ gap:14px; flex-wrap:wrap; } }
+
+/* ---------- Results layout ---------- */
+.main-grid{ display:grid; grid-template-columns: 1fr 232px; gap: 64px; align-items:start; }
+@media (max-width: 860px){ .main-grid{ grid-template-columns: 1fr; gap: 48px; } }
+
+.welcome-panel{
+padding: 60px 0; text-align:center;
+font-family: var(--mono); font-size: 12.5px; letter-spacing: .05em;
+color: var(--ink-3); line-height: 2;
+border-top: 1px solid var(--line-soft);
+border-bottom: 1px solid var(--line-soft);
+}
+.welcome-panel .big-icon{ font-family: var(--serif); font-size: 34px; display:block; margin-bottom: 14px; color: var(--ink-2); }
+
+/* ---------- Report: article style ---------- */
+.fade-in{ animation: fade .4s ease; }
+@keyframes fade{ from{ opacity:0; } to{ opacity:1; } }
+
+.site-meta{ margin-bottom: 34px; padding-bottom: 24px; border-bottom: 1px solid var(--ink); }
+.site-meta .url-line{ font-family: var(--mono); font-size: 12px; color: var(--accent); word-break: break-all; margin-bottom: 10px; letter-spacing: .02em; }
+.site-meta .page-title{ font-family: var(--serif); font-size: 30px; font-weight: 500; line-height: 1.12; letter-spacing: -.02em; }
+
+/* Stats as a spec-sheet table */
+.stats-grid{
+display:grid; grid-template-columns: repeat(2, 1fr); gap: 0 48px;
+margin-bottom: 46px;
+}
+@media (max-width: 520px){ .stats-grid{ grid-template-columns: 1fr; } }
+.stat-chip{
+display:flex; align-items:baseline; justify-content:space-between; gap: 12px;
+padding: 11px 0; border-bottom: 1px solid var(--line-soft);
+opacity:0; transform: translateY(6px);
+animation: card-in .4s ease forwards;
+}
+.stat-chip .stat-label{
+font-family: var(--mono); font-size: 11px; letter-spacing: .08em;
+text-transform: uppercase; color: var(--ink-3);
+}
+.stat-chip .stat-value{
+font-family: var(--serif); font-size: 19px; font-weight: 500;
+font-variant-numeric: tabular-nums; color: var(--ink);
+}
+.stat-chip .stat-value.warn{ color: var(--ink-2); }
+.stat-chip .stat-value.bad{ color: var(--accent); }
+
+/* Category groups as editorial sections */
+.category-group{ margin-bottom: 40px; }
+.category-header{
+display:flex; align-items:baseline; gap: 14px; margin-bottom: 4px;
+padding-bottom: 10px; border-bottom: 1px solid var(--ink);
+}
+.category-header .cat-num{
+font-family: var(--mono); font-size: 12px; color: var(--accent);
+}
+.category-header .cat-name{
+font-family: var(--serif); font-weight: 600; font-size: 15px;
+letter-spacing: .04em; text-transform: uppercase; flex:1;
+}
+.category-header .count{ font-family: var(--mono); font-size: 12px; color: var(--ink-3); }
+
+.cards{ display:flex; flex-direction:column; }
+
+.card{
+padding: 16px 0 16px 22px; cursor: pointer; position: relative;
+border-bottom: 1px solid var(--line-soft);
+opacity:0; transform: translateY(8px);
+animation: card-in .42s ease forwards;
+transition: background .18s;
+}
+.card::before{
+content:""; position:absolute; left:0; top:16px;
+width: 8px; height: 8px; border-radius: 50%;
+}
+.card.errors::before{ background: var(--accent); }
+.card.warnings::before{ background: none; border: 1.5px solid var(--ink-2); }
+.card.success::before{ background: none; border: 1.5px solid var(--line); }
+.card:hover{ background: var(--paper-2); }
+.card:focus-visible{ outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.card-top{ display:flex; align-items:baseline; gap: 12px; }
+.card-title{ font-family: var(--serif); font-weight: 500; font-size: 17px; flex:1; letter-spacing: -.01em; }
+.card-chevron{ font-family: var(--mono); color: var(--ink-3); font-size: 12px; transition: transform .2s; }
+.card.open .card-chevron{ transform: rotate(90deg); color: var(--accent); }
+.card-detail{
+max-height:0; overflow:hidden; opacity:0;
+transition: max-height .3s ease, opacity .22s ease, margin .22s ease;
+color: var(--ink-2); font-size: 16px; line-height: 1.62; padding-right: 30px;
+}
+.card.open .card-detail{ max-height: 220px; opacity:1; margin-top: 10px; }
+
+@keyframes card-in{ to{ opacity:1; transform: translateY(0); } }
+
+/* ---------- History: margin column ---------- */
+.history-panel{ position: sticky; top: 28px; }
+.history-head{
+display:flex; align-items:baseline; justify-content:space-between;
+padding-bottom: 9px; border-bottom: 1px solid var(--ink); margin-bottom: 4px;
+}
+.history-head h3{
+font-family: var(--serif); font-size: 13px; font-weight: 600;
+letter-spacing: .08em; text-transform: uppercase;
+}
+.clear-link{
+font-family: var(--mono); font-size: 10px; letter-spacing: .06em;
+color: var(--ink-3); background:none; border:none; cursor:pointer;
+text-transform: uppercase; transition: color .15s;
+}
+.clear-link:hover{ color: var(--accent); }
+
+.history-list{ display:flex; flex-direction:column; max-height: 460px; overflow-y:auto; }
+.history-empty{
+font-family: var(--mono); font-size: 11.5px; color: var(--ink-3);
+padding: 16px 0; line-height: 1.8;
+}
+
+.history-item{
+padding: 12px 0; border-bottom: 1px solid var(--line-soft);
+cursor:pointer; transition: padding-left .18s;
+}
+.history-item:hover{ padding-left: 6px; }
+.history-item .h-url{
+font-family: var(--mono); font-size: 11.5px; color: var(--ink);
+word-break: break-all; margin-bottom: 6px; line-height: 1.45;
+}
+.history-item:hover .h-url{ color: var(--accent); }
+.history-item .h-meta{ display:flex; align-items:center; justify-content:space-between; }
+.history-item .h-time{ font-family: var(--mono); font-size: 10px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.h-badges{ display:flex; gap: 8px; font-family: var(--mono); font-size: 11px; }
+.h-badge{ display:inline-flex; align-items:center; gap: 3px; }
+.h-badge::before{ content:""; width:6px; height:6px; border-radius:50%; }
+.h-badge.e{ color: var(--accent); } .h-badge.e::before{ background: var(--accent); }
+.h-badge.w{ color: var(--ink-2); } .h-badge.w::before{ border:1px solid var(--ink-2); }
+.h-badge.s{ color: var(--ink-3); } .h-badge.s::before{ border:1px solid var(--line); }
+
+/* ---------- Actions ---------- */
+.report-actions{ display:flex; gap: 26px; margin-top: 36px; padding-top: 20px; border-top: 1px solid var(--ink); }
+.btn-ghost{
+font-family: var(--mono); font-size: 12px; letter-spacing: .06em;
+text-transform: uppercase; color: var(--ink-2);
+background:none; border:none; cursor:pointer; padding: 2px 0;
+display:flex; align-items:center; gap: 8px;
+border-bottom: 1px solid transparent; transition: color .15s, border-color .15s;
+}
+.btn-ghost:hover{ color: var(--accent); border-color: var(--accent); }
+.btn-ghost:focus-visible{ outline: 2px solid var(--accent); outline-offset: 3px; }
+.btn-ghost.copied{ color: var(--accent); }
+.btn-ghost .g-icon{ font-size: 13px; }
+
+footer{
+text-align:center; padding: 50px 0 0; margin-top: 60px;
+border-top: 3px double var(--line);
+font-family: var(--mono); font-size: 10.5px; letter-spacing: .1em;
+text-transform: uppercase; color: var(--ink-3);
+}
+
+::selection{ background: var(--accent); color: var(--paper); }
+::-webkit-scrollbar{ width:6px; }
+::-webkit-scrollbar-track{ background: transparent; }
+::-webkit-scrollbar-thumb{ background: var(--line); border-radius: 6px; }
+
+@media (prefers-reduced-motion: reduce){
+*{ animation: none !important; transition: none !important; }
+}
+@media print{
+header .theme-btn, .hero, .history-panel, .report-actions, footer, .sub-rule{ display:none !important; }
+body{ background:#fff; color:#000; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+<div class="masthead">
+<div class="logo">Web<span class="thin">Inspector</span></div>
+<div class="edition">Site Audit · Bulletin</div>
+</div>
+<button class="theme-btn" id="themeToggle" aria-label="Сменить тему">
+<span id="themeLabel">Тёмная</span>
+</button>
+</header>
+
+<div class="sub-rule">
+<span class="live"><span class="dot"></span> Анализ в реальном времени</span>
+<span class="right">Выпуск № 01 · MVP</span>
+</div>
+
+<section class="hero">
+<div class="kicker">Диагностика веб-страниц</div>
+<h1 class="title">Просканируйте сайт <em>за секунды</em></h1>
+<p class="subtitle">Вставьте адрес — и получите разбор SEO, адаптивности, SSL и структуры страницы с понятными рекомендациями.</p>
+
+<div class="scan-frame">
+<div class="input-row" id="inputRow">
+<input type="text" id="urlInput" placeholder="example.com" autocomplete="off" spellcheck="false">
+<button class="btn-primary" id="analyzeBtn">
+<span class="spinner"></span>
+<span class="btn-label">Анализировать</span>
+<span class="arrow">→</span>
+</button>
+</div>
+<div class="error-msg" id="errorMsg"><span id="errorText"></span></div>
+<div class="hint-row">
+<span class="hint-label">Примеры:</span>
+<span class="hint-chip" data-url="wikipedia.org">wikipedia.org</span>
+<span class="hint-chip" data-url="example.com">example.com</span>
+<span class="hint-chip" data-url="github.com">github.com</span>
+</div>
+</div>
+</section>
+
+<div class="main-grid">
+<div class="panel" id="resultsPanel">
+<div class="welcome-panel" id="welcomePanel">
+<span class="big-icon">§</span>
+Введите адрес выше, чтобы начать проверку.<br>Отчёт появится здесь.
+</div>
+</div>
+
+<aside class="history-panel">
+<div class="history-head">
+<h3>История</h3>
+<button class="clear-link" id="clearHistory">Очистить</button>
+</div>
+<div class="history-list" id="historyList">
+<div class="history-empty">Пока пусто. Здесь будут ваши проверки.</div>
+</div>
+</aside>
+</div>
+
+<footer>WebInspector · данные получены напрямую из HTML-кода страницы</footer>
+</div>
+
+<script>
+(function(){
+"use strict";
+
+/* ============ THEME ============ */
+const root = document.documentElement;
+const themeToggle = document.getElementById('themeToggle');
+const themeLabel = document.getElementById('themeLabel');
+let theme = 'light';
+function applyTheme(t){
+theme = t;
+if(t === 'dark'){ root.setAttribute('data-theme','dark'); themeLabel.textContent = 'Светлая'; }
+else { root.removeAttribute('data-theme'); themeLabel.textContent = 'Тёмная'; }
+}
+themeToggle.addEventListener('click', () => applyTheme(theme === 'light' ? 'dark' : 'light'));
+applyTheme('light');
+
+/* ============ DOM refs ============ */
+const urlInput = document.getElementById('urlInput');
+const inputRow = document.getElementById('inputRow');
+const analyzeBtn = document.getElementById('analyzeBtn');
+const errorMsg = document.getElementById('errorMsg');
+const errorText = document.getElementById('errorText');
+const resultsPanel = document.getElementById('resultsPanel');
+const historyList = document.getElementById('historyList');
+const clearHistoryBtn = document.getElementById('clearHistory');
+
+urlInput.addEventListener('focus', () => inputRow.classList.add('focused'));
+urlInput.addEventListener('blur', () => inputRow.classList.remove('focused'));
+urlInput.addEventListener('keydown', e => { if(e.key === 'Enter') runAnalysis(); });
+analyzeBtn.addEventListener('click', runAnalysis);
+document.querySelectorAll('.hint-chip').forEach(chip => {
+chip.addEventListener('click', () => { urlInput.value = chip.dataset.url; runAnalysis(); });
+});
+
+/* ============ URL validation ============ */
+function normalizeUrl(raw){
+let v = (raw || '').trim();
+if(!v) return null;
+if(!/^https?:\/\//i.test(v)) v = 'https://' + v;
+try{
+const u = new URL(v);
+if(!/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(u.hostname)) return null;
+return u;
+}catch(e){ return null; }
+}
+
+function showError(msg){ errorText.textContent = msg; errorMsg.classList.add('show'); }
+function hideError(){ errorMsg.classList.remove('show'); }
+
+/* ============ Fetch via CORS proxies (with fallback) ============ */
+const PROXIES = [
+u => 'https://api.allorigins.win/raw?url=' + encodeURIComponent(u),
+u => 'https://corsproxy.io/?url=' + encodeURIComponent(u),
+u => 'https://api.codetabs.com/v1/proxy?quest=' + encodeURIComponent(u)
+];
+
+function fetchWithTimeout(resource, ms){
+const controller = new AbortController();
+const id = setTimeout(() => controller.abort(), ms);
+return fetch(resource, { signal: controller.signal }).finally(() => clearTimeout(id));
+}
+
+async function fetchHtml(targetUrl){
+let lastErr = null;
+for(const buildProxy of PROXIES){
+try{
+const res = await fetchWithTimeout(buildProxy(targetUrl), 12000);
+if(!res.ok) throw new Error('HTTP ' + res.status);
+const html = await res.text();
+if(!html || html.length < 20) throw new Error('Пустой ответ');
+return html;
+}catch(e){ lastErr = e; }
+}
+throw lastErr || new Error('Не удалось получить содержимое сайта');
+}
+
+/* ============ Analysis ============ */
+async function runAnalysis(){
+hideError();
+const parsed = normalizeUrl(urlInput.value);
+if(!parsed){
+showError('Введите корректный адрес, например example.com или https://example.com');
+return;
+}
+
+setLoading(true);
+const t0 = performance.now();
+try{
+const html = await fetchHtml(parsed.href);
+const t1 = performance.now();
+const loadSeconds = ((t1 - t0) / 1000).toFixed(2);
+
+const doc = new DOMParser().parseFromString(html, 'text/html');
+const metrics = extractMetrics(doc, parsed, loadSeconds, html.length);
+const report = buildRecommendations(metrics);
+
+renderReport(metrics, report);
+saveHistoryEntry(parsed.href, metrics, report);
+renderHistory();
+}catch(err){
+console.error(err);
+showError('Не удалось загрузить сайт «' + parsed.hostname + '». Возможно, сайт блокирует внешние запросы (CORS), недоступен, или прокси перегружены. Попробуйте другой адрес или повторите через минуту.');
+}finally{
+setLoading(false);
+}
+}
+
+function setLoading(isLoading){
+analyzeBtn.disabled = isLoading;
+analyzeBtn.classList.toggle('loading', isLoading);
+inputRow.classList.toggle('scanning', isLoading);
+}
+
+function extractMetrics(doc, parsedUrl, loadSeconds, byteLength){
+const title = (doc.querySelector('title')?.textContent || '').trim();
+const description = doc.querySelector('meta[name="description" i]')?.getAttribute('content')?.trim() || '';
+const keywords = doc.querySelector('meta[name="keywords" i]')?.getAttribute('content')?.trim() || '';
+const viewport = doc.querySelector('meta[name="viewport" i]');
+const h1 = doc.querySelectorAll('h1').length;
+const h2 = doc.querySelectorAll('h2').length;
+const h3 = doc.querySelectorAll('h3').length;
+const images = doc.querySelectorAll('img').length;
+const imagesNoAlt = Array.from(doc.querySelectorAll('img')).filter(img => !img.getAttribute('alt')).length;
+const links = doc.querySelectorAll('a').length;
+const isHttps = parsedUrl.protocol === 'https:';
+const hasCanonical = !!doc.querySelector('link[rel="canonical" i]');
+const hasFavicon = !!doc.querySelector('link[rel*="icon" i]');
+const lang = doc.documentElement.getAttribute('lang') || '';
+
+return {
+url: parsedUrl.href, hostname: parsedUrl.hostname,
+title, description, keywords, hasViewport: !!viewport,
+h1, h2, h3, totalHeadings: h1 + h2 + h3,
+images, imagesNoAlt, links, isHttps, hasCanonical, hasFavicon, lang,
+loadSeconds: parseFloat(loadSeconds), sizeKb: Math.round(byteLength / 1024)
+};
+}
+
+function buildRecommendations(m){
+const errors = [], warnings = [], success = [];
+
+if(!m.title) errors.push({ title: 'Отсутствует title', detail: 'Тег title критически важен для SEO и отображается в результатах поиска и вкладке браузера. Добавьте короткое, точное название страницы (50–60 символов).' });
+else if(m.title.length > 60) warnings.push({ title: 'Слишком длинный title', detail: `Текущая длина — ${m.title.length} символов. Поисковики обрезают заголовок примерно после 60 символов, сократите его.` });
+else success.push({ title: 'Корректный title', detail: `Заголовок задан и имеет подходящую длину (${m.title.length} симв.): «${m.title}».` });
+
+if(!m.description) errors.push({ title: 'Отсутствует meta-description', detail: 'Добавьте meta name="description" — это описание показывается в сниппете поисковой выдачи и влияет на CTR.' });
+else if(m.description.length > 160) warnings.push({ title: 'Длинное meta-description', detail: `Длина — ${m.description.length} символов, рекомендуется до 160, иначе текст обрежется в выдаче.` });
+else success.push({ title: 'Meta-description на месте', detail: 'Описание задано и укладывается в рекомендуемую длину.' });
+
+if(!m.keywords) warnings.push({ title: 'Нет meta-keywords', detail: 'Современные поисковики почти не используют этот тег, но некоторые внутренние системы поиска всё ещё его читают.' });
+
+if(m.h1 === 0) errors.push({ title: 'Отсутствует заголовок h1', detail: 'На странице должен быть ровно один h1 — он определяет главную тему контента для пользователей и поисковиков.' });
+else if(m.h1 > 1) warnings.push({ title: `Несколько тегов h1 (${m.h1})`, detail: 'Рекомендуется использовать только один h1 на странице, остальные заголовки оформляйте как h2–h6.' });
+else success.push({ title: 'Один h1 на странице', detail: 'Структура заголовков верхнего уровня в порядке.' });
+
+if(m.totalHeadings < 3) warnings.push({ title: 'Мало заголовков структуры', detail: `Найдено всего ${m.totalHeadings} заголовков (h1–h3). Используйте больше подзаголовков — это улучшает читаемость и SEO.` });
+else success.push({ title: 'Хорошая структура заголовков', detail: `Найдено ${m.totalHeadings} заголовков (h1: ${m.h1}, h2: ${m.h2}, h3: ${m.h3}) — контент хорошо структурирован.` });
+
+if(m.links > 50) warnings.push({ title: `Слишком много ссылок (${m.links})`, detail: 'Большое количество ссылок может размывать "вес" каждой из них и затруднять навигацию. Проверьте, все ли ссылки нужны.' });
+else success.push({ title: 'Разумное количество ссылок', detail: `На странице ${m.links} ссылок — в пределах нормы.` });
+
+if(m.images > 0 && m.imagesNoAlt > 0) warnings.push({ title: `${m.imagesNoAlt} изображений без alt`, detail: 'Атрибут alt важен для доступности (screen-readers) и SEO-индексации изображений. Добавьте его каждому img.' });
+else if(m.images > 0) success.push({ title: 'У всех изображений есть alt', detail: 'Хорошо для доступности и индексации картинок поисковиками.' });
+
+if(!m.isHttps) errors.push({ title: 'Нет SSL-сертификата', detail: 'Сайт открывается по HTTP. Перейдите на HTTPS — это влияет на доверие пользователей, безопасность данных и позиции в поиске.' });
+else success.push({ title: 'Есть SSL-сертификат', detail: 'Сайт работает по защищённому протоколу HTTPS.' });
+
+if(!m.hasViewport) errors.push({ title: 'Нет мета-тега viewport', detail: 'Добавьте meta name="viewport" content="width=device-width, initial-scale=1", иначе сайт будет некорректно отображаться на мобильных.' });
+else success.push({ title: 'Есть адаптивность (viewport)', detail: 'Мета-тег viewport настроен — сайт готов к мобильным экранам.' });
+
+if(!m.hasFavicon) warnings.push({ title: 'Нет favicon', detail: 'Иконка сайта помогает узнаваемости во вкладках и закладках. Добавьте link rel="icon".' });
+if(!m.hasCanonical) warnings.push({ title: 'Нет canonical-ссылки', detail: 'Тег link rel="canonical" помогает избежать проблем с дублированным контентом при индексации.' });
+if(!m.lang) warnings.push({ title: 'Не указан язык страницы', detail: 'Атрибут lang у html помогает поисковикам и screen-readers определить язык контента.' });
+
+if(m.loadSeconds < 1) success.push({ title: 'Быстрая загрузка', detail: `Время получения HTML — ~${m.loadSeconds}с (через прокси). Отличный результат.` });
+else if(m.loadSeconds < 2.5) warnings.push({ title: 'Средняя скорость загрузки', detail: `Ответ получен за ~${m.loadSeconds}с. Есть куда расти — оптимизируйте сервер и размер HTML.` });
+else warnings.push({ title: 'Медленная загрузка', detail: `Ответ занял ~${m.loadSeconds}с. Проверьте хостинг и кэширование.` });
+
+return { errors, warnings, success };
+}
+
+/* ============ Rendering ============ */
+function el(tag, cls, text){
+const e = document.createElement(tag);
+if(cls) e.className = cls;
+if(text !== undefined) e.textContent = text;
+return e;
+}
+
+const CAT = {
+errors: { num: 'I', name: 'Ошибки' },
+warnings: { num: 'II', name: 'Предупреждения' },
+success: { num: 'III', name: 'Успехи' }
+};
+
+function renderReport(m, report){
+resultsPanel.innerHTML = '';
+resultsPanel.classList.add('fade-in');
+
+const meta = el('div', 'site-meta');
+meta.appendChild(el('div', 'url-line', m.url));
+meta.appendChild(el('div', 'page-title', m.title || '(без названия)'));
+resultsPanel.appendChild(meta);
+
+const statsGrid = el('div', 'stats-grid');
+const stats = [
+['h1', m.h1, m.h1 === 1 ? 'ok' : 'bad'],
+['h2 / h3', m.h2 + ' / ' + m.h3, 'ok'],
+['Изображений', m.images, 'ok'],
+['Ссылок', m.links, m.links > 50 ? 'warn' : 'ok'],
+['SSL', m.isHttps ? 'Да' : 'Нет', m.isHttps ? 'ok' : 'bad'],
+['Адаптивность', m.hasViewport ? 'Да' : 'Нет', m.hasViewport ? 'ok' : 'bad'],
+['Загрузка', '~' + m.loadSeconds + 'с', m.loadSeconds < 1.5 ? 'ok' : 'warn'],
+['Размер HTML', '~' + m.sizeKb + ' КБ', 'ok'],
+];
+stats.forEach(([label, value, kind], i) => {
+const chip = el('div', 'stat-chip');
+chip.style.animationDelay = (i * 0.04) + 's';
+chip.appendChild(el('div', 'stat-label', label));
+chip.appendChild(el('div', 'stat-value ' + kind, String(value)));
+statsGrid.appendChild(chip);
+});
+resultsPanel.appendChild(statsGrid);
+
+appendCategory('errors', report.errors);
+appendCategory('warnings', report.warnings);
+appendCategory('success', report.success);
+
+function appendCategory(kind, items){
+if(items.length === 0) return;
+const meta = CAT[kind];
+const group = el('div', 'category-group');
+const header = el('div', 'category-header ' + kind);
+header.appendChild(el('span', 'cat-num', meta.num));
+header.appendChild(el('span', 'cat-name', meta.name));
+header.appendChild(el('span', 'count', String(items.length).padStart(2, '0')));
+group.appendChild(header);
+
+const cards = el('div', 'cards');
+items.forEach((item, i) => {
+const card = el('div', 'card ' + kind);
+card.style.animationDelay = (i * 0.05) + 's';
+card.tabIndex = 0;
+
+const top = el('div', 'card-top');
+top.appendChild(el('div', 'card-title', item.title));
+top.appendChild(el('div', 'card-chevron', '▸'));
+card.appendChild(top);
+card.appendChild(el('div', 'card-detail', item.detail));
+
+const toggle = () => card.classList.toggle('open');
+card.addEventListener('click', toggle);
+card.addEventListener('keydown', e => { if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); toggle(); } });
+cards.appendChild(card);
+});
+group.appendChild(cards);
+resultsPanel.appendChild(group);
+}
+
+const actions = el('div', 'report-actions');
+
+const printBtn = el('button', 'btn-ghost');
+printBtn.appendChild(el('span', 'g-icon', '⎙'));
+printBtn.appendChild(document.createTextNode('Экспорт в PDF'));
+printBtn.addEventListener('click', () => window.print());
+actions.appendChild(printBtn);
+
+const copyBtn = el('button', 'btn-ghost');
+copyBtn.appendChild(el('span', 'g-icon', '⧉'));
+copyBtn.appendChild(document.createTextNode('Копировать отчёт'));
+copyBtn.addEventListener('click', () => copyReportToClipboard(m, report, copyBtn));
+actions.appendChild(copyBtn);
+
+resultsPanel.appendChild(actions);
+}
+
+function copyReportToClipboard(m, report, btn){
+const lines = [];
+lines.push('WebInspector — отчёт по ' + m.url);
+lines.push('Название: ' + (m.title || '—'));
+lines.push('');
+lines.push('СТАТИСТИКА');
+lines.push(`h1: ${m.h1} | h2: ${m.h2} | h3: ${m.h3} | изображений: ${m.images} | ссылок: ${m.links}`);
+lines.push(`SSL: ${m.isHttps ? 'да' : 'нет'} | Адаптивность: ${m.hasViewport ? 'да' : 'нет'} | Загрузка: ~${m.loadSeconds}с`);
+lines.push('');
+[['ОШИБКИ', report.errors], ['ПРЕДУПРЕЖДЕНИЯ', report.warnings], ['УСПЕХИ', report.success]].forEach(([label, items]) => {
+if(!items.length) return;
+lines.push(label + ' (' + items.length + ')');
+items.forEach((it, i) => lines.push(`${i+1}. ${it.title} — ${it.detail}`));
+lines.push('');
+});
+
+navigator.clipboard.writeText(lines.join('\n')).then(() => {
+btn.classList.add('copied');
+const original = btn.lastChild.textContent;
+btn.lastChild.textContent = 'Скопировано';
+setTimeout(() => { btn.classList.remove('copied'); btn.lastChild.textContent = original; }, 1800);
+}).catch(() => { showError('Не удалось скопировать отчёт в буфер обмена.'); });
+}
+
+/* ============ History (localStorage + fallback в память) ============ */
+const HISTORY_KEY = 'webinspector_history_v1';
+let memoryHistory = null;
+
+function getHistory(){
+try{
+const stored = localStorage.getItem(HISTORY_KEY);
+if(stored !== null) return JSON.parse(stored) || [];
+}catch(e){}
+return memoryHistory || [];
+}
+function persistHistory(history){
+memoryHistory = history;
+try{ localStorage.setItem(HISTORY_KEY, JSON.stringify(history)); }catch(e){}
+}
+
+function saveHistoryEntry(url, m, report){
+const history = getHistory();
+history.unshift({
+url, timestamp: Date.now(),
+errors: report.errors.length, warnings: report.warnings.length, success: report.success.length,
+metrics: m, report: report
+});
+if(history.length > 25) history.length = 25;
+persistHistory(history);
+}
+
+function formatTime(ts){
+const d = new Date(ts);
+return d.toLocaleDateString('ru-RU') + ' ' + d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+}
+
+function renderHistory(){
+const history = getHistory();
+historyList.innerHTML = '';
+if(history.length === 0){
+historyList.appendChild(el('div', 'history-empty', 'Пока пусто. Здесь будут ваши проверки.'));
+return;
+}
+history.forEach(entry => {
+const item = el('div', 'history-item');
+item.appendChild(el('div', 'h-url', entry.url.replace(/^https?:\/\//, '')));
+const metaRow = el('div', 'h-meta');
+metaRow.appendChild(el('div', 'h-time', formatTime(entry.timestamp)));
+const badges = el('div', 'h-badges');
+if(entry.errors) badges.appendChild(el('span', 'h-badge e', String(entry.errors)));
+if(entry.warnings) badges.appendChild(el('span', 'h-badge w', String(entry.warnings)));
+if(entry.success) badges.appendChild(el('span', 'h-badge s', String(entry.success)));
+metaRow.appendChild(badges);
+item.appendChild(metaRow);
+
+item.addEventListener('click', () => {
+hideError();
+urlInput.value = entry.url;
+renderReport(entry.metrics, entry.report);
+window.scrollTo({ top: resultsPanel.offsetTop - 20, behavior: 'smooth' });
+});
+historyList.appendChild(item);
+});
+}
+
+clearHistoryBtn.addEventListener('click', () => {
+if(getHistory().length === 0) return;
+if(confirm('Очистить всю историю проверок?')){
+memoryHistory = [];
+try{ localStorage.removeItem(HISTORY_KEY); }catch(e){}
+renderHistory();
+}
+});
+
+renderHistory();
+})();
+</script>
+</body>
+</html>
